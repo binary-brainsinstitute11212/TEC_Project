@@ -540,6 +540,18 @@
   padding: 3px 10px;
 }
 
+.status-present {
+  background: #f0fdf4;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}
+
+.status-leave {
+  background: #fffbeb;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
 .attendance-body {
   margin-top: 20px;
   display: flex;
@@ -569,60 +581,74 @@
   color: var(--text-secondary);
 }
 
-/* Placeholder module cards */
-.placeholder-section {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.section-heading {
-  font-size: 0.9375rem;
-  font-weight: 700;
-  color: var(--text-secondary);
-  letter-spacing: 0.01em;
-}
-
-.placeholder-grid {
+/* Reports & monthly history */
+.reports-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
 
-.placeholder-card {
-  background: var(--surface);
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-md);
-  padding: 20px;
+.summary-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-}
-
-.placeholder-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
   gap: 8px;
 }
 
-.placeholder-card h3 {
-  font-size: 1rem;
+.summary-label {
+  font-size: 0.75rem;
   font-weight: 700;
-  color: var(--text);
-}
-
-.placeholder-value {
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: #94a3b8;
-  line-height: 1.2;
-}
-
-.placeholder-text {
-  font-size: 0.875rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
   color: var(--text-muted);
-  line-height: 1.5;
+}
+
+.summary-value {
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--primary);
+  line-height: 1.15;
+}
+
+.export-btn {
+  margin-top: 4px;
+  width: fit-content;
+}
+
+.history-empty {
+  padding: 24px 0 6px;
+  text-align: center;
+}
+
+.history-table-wrap {
+  margin-top: 12px;
+  overflow-x: auto;
+}
+
+.history-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.history-table th,
+.history-table td {
+  text-align: left;
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.history-table th {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.history-table tbody tr:last-child td {
+  border-bottom: none;
 }
 
 /* Responsive */
@@ -650,7 +676,7 @@
   }
 
   .info-grid,
-  .placeholder-grid {
+  .reports-grid {
     grid-template-columns: 1fr;
   }
 }

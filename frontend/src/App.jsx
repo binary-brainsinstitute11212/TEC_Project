@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import './App.css'
 
 const API_BASE_URL = 'http://localhost:5000'
@@ -13,6 +13,37 @@ function formatToday() {
   })
 }
 
+function getCurrentMonthParam(date = new Date()) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  return `${year}-${month}`
+}
+
+function formatMonthLabel(monthParam) {
+  const [yearStr, monthStr] = monthParam.split('-')
+  const year = Number(yearStr)
+  const monthIndex = Number(monthStr) - 1
+  if (!Number.isFinite(year) || !Number.isFinite(monthIndex)) {
+    return monthParam
+  }
+  return new Date(year, monthIndex, 1).toLocaleDateString(undefined, {
+    month: 'long',
+    year: 'numeric',
+  })
+}
+
+function formatTimestamp(isoString) {
+  if (!isoString) return '—'
+  const date = new Date(isoString)
+  if (Number.isNaN(date.getTime())) return isoString
+  return date.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
 function isWeekendDate(date = new Date()) {
   const day = date.getDay()
   return day === 0 || day === 6
@@ -23,6 +54,35 @@ function formatDistance(meters) {
     return 'unknown distance'
   }
   return `${meters.toFixed(1)} m`
+}
+
+function getStatusLabel(status) {
+  switch (status) {
+    case 'PRESENT':
+      return 'Present'
+    case 'PRESENT_REQUESTED':
+      return 'Present Requested'
+    case 'LEAVE':
+      return 'Leave'
+    case 'LEAVE_REQUESTED':
+      return 'Leave Requested'
+    default:
+      return 'Not marked'
+  }
+}
+
+function getStatusBadgeClass(status) {
+  switch (status) {
+    case 'PRESENT':
+      return 'status-badge status-present'
+    case 'PRESENT_REQUESTED':
+      return 'status-badge status-upcoming'
+    case 'LEAVE':
+    case 'LEAVE_REQUESTED':
+      return 'status-badge status-leave'
+    default:
+      return 'status-badge status-neutral'
+  }
 }
 
 function getCurrentPosition() {
@@ -77,6 +137,57 @@ async function fetchMe(token) {
   }
 }
 
+async function fetchAttendanceBundle(token, month) {
+  const headers = { Authorization: `Bearer ${token}` }
+  const [todayRes, percentageRes, historyRes] = await Promise.all([
+    fetch(`${API_BASE_URL}/api/attendance/today`, { headers }),
+    fetch(`${API_BASE_URL}/api/attendance/percentage`, { headers }),
+    fetch(
+      `${API_BASE_URL}/api/attendance/history?month=${encodeURIComponent(month)}`,
+      { headers },
+    ),
+  ])
+
+  const [todayData, percentageData, historyData] = await Promise.all([
+    parseJsonSafe(todayRes),
+    parseJsonSafe(percentageRes),
+    parseJsonSafe(historyRes),
+  ])
+
+  if (
+    todayRes.status === 401 ||
+    percentageRes.status === 401 ||
+    historyRes.status === 401
+  ) {
+    return { unauthorized: true }
+  }
+
+  if (!todayRes.ok || !percentageRes.ok || !historyRes.ok) {
+    return {
+      unauthorized: false,
+      error:
+        todayData?.error ||
+        percentageData?.error ||
+        historyData?.error ||
+        'Could not load attendance data.',
+    }
+  }
+
+  return {
+    unauthorized: false,
+    error: '',
+    todayRecord: todayData?.record ?? null,
+    percentage: percentageData ?? null,
+    history: Array.isArray(historyData?.records) ? historyData.records : [],
+  }
+}
+
+function getCsvFilename(contentDisposition) {
+  if (!contentDisposition) return 'attendance.csv'
+  const match = contentDisposition.match(/filename="?([^";]+)"?/i)
+  return match?.[1] || 'attendance.csv'
+}
+
 function App() {
   const [user, setUser] = useState(null)
   const [checkingSession, setCheckingSession] = useState(() =>
@@ -86,10 +197,60 @@ function App() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const [gpsLoading, setGpsLoading] = useState(false)
+
+  const [todayRecord, setTodayRecord] = useState(null)
+  const [percentageData, setPercentageData] = useState(null)
+  const [historyRecords, setHistoryRecords] = useState([])
+  const [dashboardLoaded, setDashboardLoaded] = useState(false)
+  const [dashboardError, setDashboardError] = useState('')
+  const [actionLoading, setActionLoading] = useState('')
   const [attendanceNotice, setAttendanceNotice] = useState(null)
 
+  const dashboardLoading = Boolean(user) && !dashboardLoaded && !dashboardError
   const isWeekend = isWeekendDate()
+  const currentMonth = getCurrentMonthParam()
+  const alreadyMarked = Boolean(todayRecord)
+  const buttonsDisabled = isWeekend || alreadyMarked || Boolean(actionLoading)
+
+  const resetAttendanceState = useCallback(() => {
+    setTodayRecord(null)
+    setPercentageData(null)
+    setHistoryRecords([])
+    setDashboardLoaded(false)
+    setDashboardError('')
+    setActionLoading('')
+    setAttendanceNotice(null)
+  }, [])
+
+  const expireSession = useCallback(
+    (message = 'Session expired. Please sign in again.') => {
+      localStorage.removeItem(TOKEN_STORAGE_KEY)
+      setUser(null)
+      resetAttendanceState()
+      setError(message)
+    },
+    [resetAttendanceState],
+  )
+
+  const refreshAttendance = useCallback(
+    async (token) => {
+      setDashboardError('')
+      const result = await fetchAttendanceBundle(token, currentMonth)
+      if (result.unauthorized) {
+        expireSession()
+        return
+      }
+      if (result.error) {
+        setDashboardError(result.error)
+        return
+      }
+      setTodayRecord(result.todayRecord)
+      setPercentageData(result.percentage)
+      setHistoryRecords(result.history)
+      setDashboardLoaded(true)
+    },
+    [currentMonth, expireSession],
+  )
 
   useEffect(() => {
     const token = localStorage.getItem(TOKEN_STORAGE_KEY)
@@ -130,6 +291,44 @@ function App() {
       active = false
     }
   }, [])
+
+  useEffect(() => {
+    if (!user) {
+      return
+    }
+
+    const token = localStorage.getItem(TOKEN_STORAGE_KEY)
+    if (!token) {
+      return
+    }
+
+    let active = true
+
+    fetchAttendanceBundle(token, currentMonth)
+      .then((result) => {
+        if (!active) return
+        if (result.unauthorized) {
+          expireSession()
+          return
+        }
+        if (result.error) {
+          setDashboardError(result.error)
+          return
+        }
+        setTodayRecord(result.todayRecord)
+        setPercentageData(result.percentage)
+        setHistoryRecords(result.history)
+        setDashboardLoaded(true)
+      })
+      .catch(() => {
+        if (!active) return
+        setDashboardError('Unable to load attendance records. Please try again.')
+      })
+
+    return () => {
+      active = false
+    }
+  }, [user, currentMonth, expireSession])
 
   async function handleLogin(event) {
     event.preventDefault()
@@ -179,31 +378,28 @@ function App() {
     setEmail('')
     setPassword('')
     setError('')
-    setGpsLoading(false)
-    setAttendanceNotice(null)
+    resetAttendanceState()
   }
 
   async function handlePresentClick() {
-    if (isWeekend || gpsLoading) {
+    if (buttonsDisabled) {
       return
     }
 
     const token = localStorage.getItem(TOKEN_STORAGE_KEY)
     if (!token) {
-      setUser(null)
-      setAttendanceNotice(null)
-      setError('Session expired. Please sign in again.')
+      expireSession()
       return
     }
 
     setAttendanceNotice(null)
-    setGpsLoading(true)
+    setActionLoading('present')
 
     try {
       const position = await getCurrentPosition()
       const { latitude, longitude, accuracy } = position.coords
 
-      const response = await fetch(`${API_BASE_URL}/api/gps/verify`, {
+      const response = await fetch(`${API_BASE_URL}/api/attendance/present`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -213,34 +409,48 @@ function App() {
       })
       const data = await parseJsonSafe(response)
 
-      if (response.status === 401 || response.status === 403) {
-        localStorage.removeItem(TOKEN_STORAGE_KEY)
-        setUser(null)
-        setAttendanceNotice(null)
-        setError(data?.error || 'Session expired. Please sign in again.')
+      if (response.status === 401) {
+        expireSession(data?.error || 'Session expired. Please sign in again.')
         return
       }
 
-      if (!response.ok || typeof data?.inside !== 'boolean') {
-        setAttendanceNotice({
-          tone: 'error',
-          text: data?.error || 'Could not verify location. Please try again.',
-        })
+      if (response.status === 403) {
+        if (data?.inside === false) {
+          const distanceText = formatDistance(data.distance_meters)
+          setAttendanceNotice({
+            tone: 'warning',
+            text: `Outside college radius (${distanceText} away). Attendance was NOT marked.`,
+          })
+          return
+        }
+        expireSession(data?.error || 'Access denied. Please sign in again.')
         return
       }
 
-      const distanceText = formatDistance(data.distance_meters)
-      if (data.inside) {
-        setAttendanceNotice({
-          tone: 'success',
-          text: `Location verified — inside college radius (${distanceText} away).`,
-        })
-      } else {
+      if (response.status === 409) {
         setAttendanceNotice({
           tone: 'warning',
-          text: `Outside college radius (${distanceText} away). Attendance request NOT sent.`,
+          text: data?.error || 'Attendance already recorded for today.',
         })
+        await refreshAttendance(token)
+        return
       }
+
+      if (!response.ok || !data?.record) {
+        setAttendanceNotice({
+          tone: 'error',
+          text: data?.error || 'Could not mark attendance. Please try again.',
+        })
+        return
+      }
+
+      const distanceText = formatDistance(data?.gps?.distance_meters)
+      setTodayRecord(data.record)
+      setAttendanceNotice({
+        tone: 'success',
+        text: `Present request submitted (${distanceText} away).`,
+      })
+      await refreshAttendance(token)
     } catch (err) {
       if (err && typeof err === 'object' && 'code' in err) {
         setAttendanceNotice({
@@ -250,22 +460,129 @@ function App() {
       } else {
         setAttendanceNotice({
           tone: 'error',
-          text: 'Unable to reach server to verify location. Please try again.',
+          text: 'Unable to reach server. Please try again.',
         })
       }
     } finally {
-      setGpsLoading(false)
+      setActionLoading('')
     }
   }
 
-  function handleLeaveClick() {
-    if (isWeekend || gpsLoading) {
+  async function handleLeaveClick() {
+    if (buttonsDisabled) {
       return
     }
-    setAttendanceNotice({
-      tone: 'info',
-      text: 'Leave request coming next',
-    })
+
+    const token = localStorage.getItem(TOKEN_STORAGE_KEY)
+    if (!token) {
+      expireSession()
+      return
+    }
+
+    setAttendanceNotice(null)
+    setActionLoading('leave')
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/attendance/leave`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      })
+      const data = await parseJsonSafe(response)
+
+      if (response.status === 401) {
+        expireSession(data?.error || 'Session expired. Please sign in again.')
+        return
+      }
+
+      if (response.status === 409) {
+        setAttendanceNotice({
+          tone: 'warning',
+          text: data?.error || 'Attendance already recorded for today.',
+        })
+        await refreshAttendance(token)
+        return
+      }
+
+      if (!response.ok || !data?.record) {
+        setAttendanceNotice({
+          tone: 'error',
+          text: data?.error || 'Could not submit leave request. Please try again.',
+        })
+        return
+      }
+
+      setTodayRecord(data.record)
+      setAttendanceNotice({
+        tone: 'success',
+        text: 'Leave request submitted for today.',
+      })
+      await refreshAttendance(token)
+    } catch {
+      setAttendanceNotice({
+        tone: 'error',
+        text: 'Unable to reach server. Please try again.',
+      })
+    } finally {
+      setActionLoading('')
+    }
+  }
+
+  async function handleDownloadCsv() {
+    if (actionLoading) {
+      return
+    }
+
+    const token = localStorage.getItem(TOKEN_STORAGE_KEY)
+    if (!token) {
+      expireSession()
+      return
+    }
+
+    setAttendanceNotice(null)
+    setActionLoading('csv')
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/attendance/export.csv`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      })
+
+      if (response.status === 401) {
+        expireSession()
+        return
+      }
+
+      if (!response.ok) {
+        const data = await parseJsonSafe(response)
+        setAttendanceNotice({
+          tone: 'error',
+          text: data?.error || 'Could not download CSV report.',
+        })
+        return
+      }
+
+      const blob = await response.blob()
+      const filename = getCsvFilename(response.headers.get('Content-Disposition'))
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+    } catch {
+      setAttendanceNotice({
+        tone: 'error',
+        text: 'Unable to download CSV report. Please try again.',
+      })
+    } finally {
+      setActionLoading('')
+    }
   }
 
   if (checkingSession) {
@@ -325,6 +642,12 @@ function App() {
             </div>
           </dl>
 
+          {dashboardError && (
+            <p className="attendance-feedback feedback-error" role="alert">
+              {dashboardError}
+            </p>
+          )}
+
           <section className="panel" aria-label="Attendance">
             <div className="panel-header">
               <div>
@@ -333,7 +656,11 @@ function App() {
                   Daily status and check-in controls.
                 </p>
               </div>
-              <span className="status-badge status-neutral">Not marked</span>
+              <span className={getStatusBadgeClass(todayRecord?.status)}>
+                {dashboardLoading && !todayRecord
+                  ? 'Loading...'
+                  : getStatusLabel(todayRecord?.status)}
+              </span>
             </div>
 
             <div className="attendance-body">
@@ -342,30 +669,34 @@ function App() {
                   type="button"
                   className="btn btn-present"
                   onClick={handlePresentClick}
-                  disabled={isWeekend || gpsLoading}
-                  aria-disabled={isWeekend || gpsLoading}
+                  disabled={buttonsDisabled}
+                  aria-disabled={buttonsDisabled}
                 >
-                  {gpsLoading ? 'Locating...' : 'Present'}
+                  {actionLoading === 'present' ? 'Locating...' : 'Present'}
                 </button>
                 <button
                   type="button"
                   className="btn btn-leave"
                   onClick={handleLeaveClick}
-                  disabled={isWeekend || gpsLoading}
-                  aria-disabled={isWeekend || gpsLoading}
+                  disabled={buttonsDisabled}
+                  aria-disabled={buttonsDisabled}
                 >
-                  Leave
+                  {actionLoading === 'leave' ? 'Submitting...' : 'Leave'}
                 </button>
               </div>
               {isWeekend ? (
                 <p className="attendance-feedback feedback-warning" role="status">
                   Weekend — attendance closed
                 </p>
+              ) : alreadyMarked ? (
+                <p className="coming-next-note">
+                  <strong>Recorded:</strong> Attendance for today is marked as{' '}
+                  {getStatusLabel(todayRecord.status)}.
+                </p>
               ) : (
                 <p className="coming-next-note">
-                  <strong>Location check:</strong> Clicking Present verifies
-                  your GPS position against the college radius. Attendance
-                  submission is not saved yet.
+                  <strong>Location check:</strong> Present verifies your GPS
+                  position against the college radius before recording.
                 </p>
               )}
             </div>
@@ -381,60 +712,84 @@ function App() {
             )}
           </section>
 
-          <section
-            className="placeholder-section"
-            aria-label="Upcoming Attendance Modules"
-          >
-            <h2 className="section-heading">Reports &amp; Records</h2>
-            <div className="placeholder-grid">
-              <article className="placeholder-card">
-                <div className="placeholder-top">
-                  <h3>Attendance %</h3>
-                  <span className="status-badge status-upcoming">
-                    Not connected
-                  </span>
-                </div>
-                <p className="placeholder-value">—</p>
-                <p className="placeholder-text">
-                  Not yet connected. Attendance percentage will appear here once
-                  tracking is enabled.
-                </p>
-              </article>
+          <section className="reports-grid" aria-label="Attendance Summary">
+            <article className="panel summary-card">
+              <p className="summary-label">Attendance %</p>
+              <p className="summary-value">
+                {percentageData ? `${percentageData.percentage}%` : '—'}
+              </p>
+              <p className="panel-subtitle">
+                {percentageData
+                  ? `${percentageData.present_total} present · ${percentageData.leave_total} leave · ${percentageData.total_records} total`
+                  : dashboardLoading
+                    ? 'Loading summary...'
+                    : 'No summary available'}
+              </p>
+            </article>
 
-              <article className="placeholder-card">
-                <div className="placeholder-top">
-                  <h3>History</h3>
-                  <span className="status-badge status-upcoming">
-                    Not connected
-                  </span>
-                </div>
-                <p className="placeholder-text">
-                  Not yet connected. Your past daily attendance records will be
-                  listed here.
-                </p>
-              </article>
+            <article className="panel summary-card">
+              <p className="summary-label">Export Records</p>
+              <p className="panel-subtitle">
+                Download your attendance history as a CSV file.
+              </p>
+              <button
+                type="button"
+                className="btn btn-secondary export-btn"
+                onClick={handleDownloadCsv}
+                disabled={Boolean(actionLoading)}
+                aria-disabled={Boolean(actionLoading)}
+              >
+                {actionLoading === 'csv' ? 'Downloading...' : 'Download CSV'}
+              </button>
+            </article>
+          </section>
 
-              <article className="placeholder-card">
-                <div className="placeholder-top">
-                  <h3>Export CSV</h3>
-                  <span className="status-badge status-upcoming">
-                    Not connected
-                  </span>
-                </div>
-                <p className="placeholder-text">
-                  Not yet connected. Downloadable attendance reports will be
-                  available in a future update.
+          <section className="panel" aria-label="Monthly Attendance History">
+            <div className="panel-header">
+              <div>
+                <h2>Attendance History</h2>
+                <p className="panel-subtitle">
+                  {formatMonthLabel(currentMonth)}
                 </p>
-                <button
-                  type="button"
-                  className="btn btn-outline-muted"
-                  disabled
-                  aria-disabled="true"
-                >
-                  Export CSV
-                </button>
-              </article>
+              </div>
+              <span className="status-badge status-neutral">
+                {historyRecords.length}{' '}
+                {historyRecords.length === 1 ? 'record' : 'records'}
+              </span>
             </div>
+
+            {dashboardLoading ? (
+              <p className="history-empty muted">Loading records...</p>
+            ) : historyRecords.length === 0 ? (
+              <p className="history-empty muted">No records yet</p>
+            ) : (
+              <div className="history-table-wrap">
+                <table className="history-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Date</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Submitted</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {historyRecords.map((record) => (
+                      <tr key={record.id}>
+                        <td>{record.date}</td>
+                        <td>
+                          <span className={getStatusBadgeClass(record.status)}>
+                            {getStatusLabel(record.status)}
+                          </span>
+                        </td>
+                        <td className="muted">
+                          {formatTimestamp(record.created_at)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
         </main>
       </div>
