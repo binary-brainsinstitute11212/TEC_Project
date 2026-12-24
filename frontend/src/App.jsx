@@ -13,6 +13,47 @@ function formatToday() {
   })
 }
 
+function isWeekendDate(date = new Date()) {
+  const day = date.getDay()
+  return day === 0 || day === 6
+}
+
+function formatDistance(meters) {
+  if (typeof meters !== 'number' || !Number.isFinite(meters)) {
+    return 'unknown distance'
+  }
+  return `${meters.toFixed(1)} m`
+}
+
+function getCurrentPosition() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) {
+      reject({ code: 'UNSUPPORTED' })
+      return
+    }
+    navigator.geolocation.getCurrentPosition(resolve, reject, {
+      enableHighAccuracy: true,
+      timeout: 10000,
+      maximumAge: 0,
+    })
+  })
+}
+
+function getGeolocationErrorMessage(geoError) {
+  switch (geoError?.code) {
+    case 'UNSUPPORTED':
+      return 'Geolocation is not supported by your browser.'
+    case 1:
+      return 'Location permission denied. Please allow location access and try again.'
+    case 2:
+      return 'Location unavailable. Please check your GPS or network and try again.'
+    case 3:
+      return 'Location request timed out. Please try again.'
+    default:
+      return 'Unable to get your location. Please try again.'
+  }
+}
+
 async function parseJsonSafe(response) {
   try {
     return await response.json()
@@ -45,6 +86,10 @@ function App() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [gpsLoading, setGpsLoading] = useState(false)
+  const [attendanceNotice, setAttendanceNotice] = useState(null)
+
+  const isWeekend = isWeekendDate()
 
   useEffect(() => {
     const token = localStorage.getItem(TOKEN_STORAGE_KEY)
@@ -134,6 +179,93 @@ function App() {
     setEmail('')
     setPassword('')
     setError('')
+    setGpsLoading(false)
+    setAttendanceNotice(null)
+  }
+
+  async function handlePresentClick() {
+    if (isWeekend || gpsLoading) {
+      return
+    }
+
+    const token = localStorage.getItem(TOKEN_STORAGE_KEY)
+    if (!token) {
+      setUser(null)
+      setAttendanceNotice(null)
+      setError('Session expired. Please sign in again.')
+      return
+    }
+
+    setAttendanceNotice(null)
+    setGpsLoading(true)
+
+    try {
+      const position = await getCurrentPosition()
+      const { latitude, longitude, accuracy } = position.coords
+
+      const response = await fetch(`${API_BASE_URL}/api/gps/verify`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ latitude, longitude, accuracy }),
+      })
+      const data = await parseJsonSafe(response)
+
+      if (response.status === 401 || response.status === 403) {
+        localStorage.removeItem(TOKEN_STORAGE_KEY)
+        setUser(null)
+        setAttendanceNotice(null)
+        setError(data?.error || 'Session expired. Please sign in again.')
+        return
+      }
+
+      if (!response.ok || typeof data?.inside !== 'boolean') {
+        setAttendanceNotice({
+          tone: 'error',
+          text: data?.error || 'Could not verify location. Please try again.',
+        })
+        return
+      }
+
+      const distanceText = formatDistance(data.distance_meters)
+      if (data.inside) {
+        setAttendanceNotice({
+          tone: 'success',
+          text: `Location verified — inside college radius (${distanceText} away).`,
+        })
+      } else {
+        setAttendanceNotice({
+          tone: 'warning',
+          text: `Outside college radius (${distanceText} away). Attendance request NOT sent.`,
+        })
+      }
+    } catch (err) {
+      if (err && typeof err === 'object' && 'code' in err) {
+        setAttendanceNotice({
+          tone: 'error',
+          text: getGeolocationErrorMessage(err),
+        })
+      } else {
+        setAttendanceNotice({
+          tone: 'error',
+          text: 'Unable to reach server to verify location. Please try again.',
+        })
+      }
+    } finally {
+      setGpsLoading(false)
+    }
+  }
+
+  function handleLeaveClick() {
+    if (isWeekend || gpsLoading) {
+      return
+    }
+    setAttendanceNotice({
+      tone: 'info',
+      text: 'Leave request coming next',
+    })
   }
 
   if (checkingSession) {
@@ -208,26 +340,45 @@ function App() {
               <div className="attendance-actions">
                 <button
                   type="button"
-                  className="btn btn-attendance"
-                  disabled
-                  aria-disabled="true"
+                  className="btn btn-present"
+                  onClick={handlePresentClick}
+                  disabled={isWeekend || gpsLoading}
+                  aria-disabled={isWeekend || gpsLoading}
                 >
-                  Present
+                  {gpsLoading ? 'Locating...' : 'Present'}
                 </button>
                 <button
                   type="button"
-                  className="btn btn-attendance"
-                  disabled
-                  aria-disabled="true"
+                  className="btn btn-leave"
+                  onClick={handleLeaveClick}
+                  disabled={isWeekend || gpsLoading}
+                  aria-disabled={isWeekend || gpsLoading}
                 >
                   Leave
                 </button>
               </div>
-              <p className="coming-next-note">
-                <strong>Coming next:</strong> Attendance marking is not yet
-                connected to the backend.
-              </p>
+              {isWeekend ? (
+                <p className="attendance-feedback feedback-warning" role="status">
+                  Weekend — attendance closed
+                </p>
+              ) : (
+                <p className="coming-next-note">
+                  <strong>Location check:</strong> Clicking Present verifies
+                  your GPS position against the college radius. Attendance
+                  submission is not saved yet.
+                </p>
+              )}
             </div>
+
+            {!isWeekend && attendanceNotice && (
+              <p
+                className={`attendance-feedback feedback-${attendanceNotice.tone}`}
+                role={attendanceNotice.tone === 'error' ? 'alert' : 'status'}
+                aria-live="polite"
+              >
+                {attendanceNotice.text}
+              </p>
+            )}
           </section>
 
           <section

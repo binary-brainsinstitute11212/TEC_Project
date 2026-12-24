@@ -91,11 +91,75 @@
   color: var(--text);
 }
 
-.btn-attendance {
+.btn-present {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+  padding: 10px 22px;
+  box-shadow: 0 2px 6px rgba(29, 78, 216, 0.2);
+}
+
+.btn-present:hover:not(:disabled) {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
+.btn-leave {
+  background: var(--surface);
+  color: var(--text-secondary);
+  border-color: var(--border-strong);
+  padding: 10px 22px;
+}
+
+.btn-leave:hover:not(:disabled) {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+.btn-present:disabled,
+.btn-leave:disabled {
   background: var(--surface-muted);
   color: var(--text-muted);
   border-color: var(--border);
-  padding: 10px 20px;
+  box-shadow: none;
+}
+
+.attendance-feedback {
+  margin-top: 16px;
+  padding: 11px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 0.875rem;
+  font-weight: 500;
+  border: 1px solid transparent;
+}
+
+.attendance-body .attendance-feedback {
+  margin-top: 0;
+  max-width: 440px;
+}
+
+.feedback-success {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+  color: #166534;
+}
+
+.feedback-warning {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.feedback-error {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-text);
+}
+
+.feedback-info {
+  background: var(--primary-soft);
+  border-color: var(--primary-border);
+  color: #1e40af;
 }
 
 .btn-outline-muted {
