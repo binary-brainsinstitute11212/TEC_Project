@@ -138,8 +138,9 @@ function App() {
 
   if (checkingSession) {
     return (
-      <main className="page">
-        <div className="card status-card">
+      <main className="page-center">
+        <div className="status-card" role="status" aria-live="polite">
+          <div className="spinner" aria-hidden="true" />
           <p className="muted">Checking session...</p>
         </div>
       </main>
@@ -148,91 +149,213 @@ function App() {
 
   if (user) {
     return (
-      <main className="page">
-        <section className="card dashboard-card" aria-label="User Dashboard">
-          <header className="dashboard-header">
-            <div>
-              <p className="eyebrow">TEC Portal</p>
-              <h1>Welcome, {user.name}</h1>
+      <div className="dashboard-shell">
+        <header className="navbar">
+          <div className="navbar-inner">
+            <div className="navbar-brand">
+              <span className="brand-mark" aria-hidden="true">
+                TEC
+              </span>
+              <span>TEC Portal</span>
             </div>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={handleLogout}
-            >
-              Logout
-            </button>
-          </header>
+            <div className="navbar-actions">
+              <span className="navbar-user">{user.name}</span>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleLogout}
+              >
+                Logout
+              </button>
+            </div>
+          </div>
+        </header>
 
-          <dl className="info-list">
-            <div className="info-item">
+        <main className="dashboard-main" aria-label="User Dashboard">
+          <section className="welcome-banner">
+            <p className="eyebrow">Student &amp; Member Portal</p>
+            <h1>Welcome, {user.name}</h1>
+            <p className="welcome-date">{formatToday()}</p>
+          </section>
+
+          <dl className="info-grid" aria-label="Account summary">
+            <div className="info-card">
               <dt>Name</dt>
               <dd>{user.name}</dd>
             </div>
-            <div className="info-item">
+            <div className="info-card">
               <dt>Email</dt>
               <dd>{user.email}</dd>
             </div>
-            <div className="info-item">
+            <div className="info-card">
               <dt>Today</dt>
               <dd>{formatToday()}</dd>
             </div>
           </dl>
-        </section>
-      </main>
+
+          <section className="panel" aria-label="Attendance">
+            <div className="panel-header">
+              <div>
+                <h2>Today&apos;s Attendance</h2>
+                <p className="panel-subtitle">
+                  Daily status and check-in controls.
+                </p>
+              </div>
+              <span className="status-badge status-neutral">Not marked</span>
+            </div>
+
+            <div className="attendance-body">
+              <div className="attendance-actions">
+                <button
+                  type="button"
+                  className="btn btn-attendance"
+                  disabled
+                  aria-disabled="true"
+                >
+                  Present
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-attendance"
+                  disabled
+                  aria-disabled="true"
+                >
+                  Leave
+                </button>
+              </div>
+              <p className="coming-next-note">
+                <strong>Coming next:</strong> Attendance marking is not yet
+                connected to the backend.
+              </p>
+            </div>
+          </section>
+
+          <section
+            className="placeholder-section"
+            aria-label="Upcoming Attendance Modules"
+          >
+            <h2 className="section-heading">Reports &amp; Records</h2>
+            <div className="placeholder-grid">
+              <article className="placeholder-card">
+                <div className="placeholder-top">
+                  <h3>Attendance %</h3>
+                  <span className="status-badge status-upcoming">
+                    Not connected
+                  </span>
+                </div>
+                <p className="placeholder-value">—</p>
+                <p className="placeholder-text">
+                  Not yet connected. Attendance percentage will appear here once
+                  tracking is enabled.
+                </p>
+              </article>
+
+              <article className="placeholder-card">
+                <div className="placeholder-top">
+                  <h3>History</h3>
+                  <span className="status-badge status-upcoming">
+                    Not connected
+                  </span>
+                </div>
+                <p className="placeholder-text">
+                  Not yet connected. Your past daily attendance records will be
+                  listed here.
+                </p>
+              </article>
+
+              <article className="placeholder-card">
+                <div className="placeholder-top">
+                  <h3>Export CSV</h3>
+                  <span className="status-badge status-upcoming">
+                    Not connected
+                  </span>
+                </div>
+                <p className="placeholder-text">
+                  Not yet connected. Downloadable attendance reports will be
+                  available in a future update.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-outline-muted"
+                  disabled
+                  aria-disabled="true"
+                >
+                  Export CSV
+                </button>
+              </article>
+            </div>
+          </section>
+        </main>
+      </div>
     )
   }
 
   return (
-    <main className="page">
-      <section className="card login-card" aria-label="Sign In">
-        <p className="eyebrow">TEC Portal</p>
-        <h1>Sign in</h1>
-        <p className="subtitle">Enter your account details to continue.</p>
-
-        <form className="login-form" onSubmit={handleLogin}>
-          <div className="field">
-            <label htmlFor="email">Email</label>
-            <input
-              id="email"
-              name="email"
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="name@example.com"
-              disabled={loading}
-              required
-            />
-          </div>
-
-          <div className="field">
-            <label htmlFor="password">Password</label>
-            <input
-              id="password"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder="Enter password"
-              disabled={loading}
-              required
-            />
-          </div>
-
-          {error && (
-            <p className="error-message" role="alert">
-              {error}
-            </p>
-          )}
-
-          <button type="submit" className="btn btn-primary" disabled={loading}>
-            {loading ? 'Signing in...' : 'Sign in'}
-          </button>
-        </form>
+    <div className="auth-page">
+      <section className="auth-hero" aria-label="TEC Portal Overview">
+        <div className="auth-hero-content">
+          <span className="brand-mark brand-mark-light" aria-hidden="true">
+            TEC
+          </span>
+          <p className="auth-hero-eyebrow">Campus Portal</p>
+          <h1>TEC Portal</h1>
+          <p className="auth-hero-text">
+            A simple, unified space to access your account and manage daily
+            attendance records.
+          </p>
+        </div>
       </section>
-    </main>
+
+      <main className="auth-panel">
+        <section className="login-card" aria-label="Sign In">
+          <p className="eyebrow">Member Access</p>
+          <h2>Sign in</h2>
+          <p className="subtitle">Enter your account details to continue.</p>
+
+          <form className="login-form" onSubmit={handleLogin}>
+            <div className="field">
+              <label htmlFor="email">Email</label>
+              <input
+                id="email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="name@example.com"
+                disabled={loading}
+                required
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor="password">Password</label>
+              <input
+                id="password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder="Enter password"
+                disabled={loading}
+                required
+              />
+            </div>
+
+            {error && (
+              <p className="error-message" role="alert">
+                {error}
+              </p>
+            )}
+
+            <button type="submit" className="btn btn-primary" disabled={loading}>
+              {loading ? 'Signing in...' : 'Sign in'}
+            </button>
+          </form>
+        </section>
+      </main>
+    </div>
   )
 }
 
