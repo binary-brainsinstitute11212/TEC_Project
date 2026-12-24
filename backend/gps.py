@@ -79,39 +79,26 @@ def haversine_distance_meters(
     return EARTH_RADIUS_METERS * c
 
 
-@gps_bp.post("/verify")
-@require_auth(allowed_roles=(ALLOWED_ROLE,))
-def verify_location():
-    data = request.get_json(silent=True)
+def verify_gps_payload(data) -> dict:
     if not isinstance(data, dict):
-        return (
-            jsonify({"error": "JSON body with latitude, longitude, and accuracy is required"}),
-            400,
-        )
+        raise ValueError("JSON body with latitude, longitude, and accuracy is required")
 
     for field in ("latitude", "longitude", "accuracy"):
         if field not in data:
-            return jsonify({"error": f"{field} is required"}), 400
+            raise ValueError(f"{field} is required")
 
-    try:
-        latitude = _parse_finite_number(data["latitude"], "latitude")
-        longitude = _parse_finite_number(data["longitude"], "longitude")
-        accuracy = _parse_finite_number(data["accuracy"], "accuracy")
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
+    latitude = _parse_finite_number(data["latitude"], "latitude")
+    longitude = _parse_finite_number(data["longitude"], "longitude")
+    accuracy = _parse_finite_number(data["accuracy"], "accuracy")
 
     if not (-90.0 <= latitude <= 90.0):
-        return jsonify({"error": "latitude must be between -90 and 90"}), 400
+        raise ValueError("latitude must be between -90 and 90")
     if not (-180.0 <= longitude <= 180.0):
-        return jsonify({"error": "longitude must be between -180 and 180"}), 400
+        raise ValueError("longitude must be between -180 and 180")
     if accuracy < 0:
-        return jsonify({"error": "accuracy must be non-negative"}), 400
+        raise ValueError("accuracy must be non-negative")
 
-    try:
-        college_lat, college_lng, radius_meters = get_college_gps_config()
-    except RuntimeError as exc:
-        return jsonify({"error": str(exc)}), 500
-
+    college_lat, college_lng, radius_meters = get_college_gps_config()
     distance_meters = haversine_distance_meters(
         latitude,
         longitude,
@@ -120,13 +107,21 @@ def verify_location():
     )
     inside = distance_meters <= radius_meters
 
-    return (
-        jsonify(
-            {
-                "inside": inside,
-                "distance_meters": round(distance_meters, 2),
-                "radius_meters": radius_meters,
-            }
-        ),
-        200,
-    )
+    return {
+        "inside": inside,
+        "distance_meters": round(distance_meters, 2),
+        "radius_meters": radius_meters,
+    }
+
+
+@gps_bp.post("/verify")
+@require_auth(allowed_roles=(ALLOWED_ROLE,))
+def verify_location():
+    try:
+        result = verify_gps_payload(request.get_json(silent=True))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except RuntimeError as exc:
+        return jsonify({"error": str(exc)}), 500
+
+    return jsonify(result), 200
