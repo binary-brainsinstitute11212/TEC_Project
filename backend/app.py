@@ -1,13 +1,17 @@
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify
 from flask_cors import CORS
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parent / ".env")
+
+from auth import auth_bp, get_jwt_secret
 
 app = Flask(__name__)
 CORS(app, origins=["http://localhost:5173"])
+app.register_blueprint(auth_bp)
 
 
 @app.get("/health")
@@ -16,6 +20,7 @@ def health():
 
 
 if __name__ == "__main__":
+    get_jwt_secret()
     debug = os.getenv("FLASK_DEBUG", "false").lower() in ("1", "true", "yes")
     port = int(os.getenv("PORT", "5000"))
     app.run(host="127.0.0.1", port=port, debug=debug)
