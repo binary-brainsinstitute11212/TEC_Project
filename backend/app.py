@@ -1,0 +1,21 @@
+import os
+
+from dotenv import load_dotenv
+from flask import Flask, jsonify
+from flask_cors import CORS
+
+load_dotenv()
+
+app = Flask(__name__)
+CORS(app, origins=["http://localhost:5173"])
+
+
+@app.get("/health")
+def health():
+    return jsonify({"status": "ok"}), 200
+
+
+if __name__ == "__main__":
+    debug = os.getenv("FLASK_DEBUG", "false").lower() in ("1", "true", "yes")
+    port = int(os.getenv("PORT", "5000"))
+    app.run(host="127.0.0.1", port=port, debug=debug)
