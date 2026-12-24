@@ -8,10 +8,12 @@ from flask_cors import CORS
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
 from auth import auth_bp, get_jwt_secret
+from gps import gps_bp
 
 app = Flask(__name__)
 CORS(app, origins=["http://localhost:5173"])
 app.register_blueprint(auth_bp)
+app.register_blueprint(gps_bp)
 
 
 @app.get("/health")
