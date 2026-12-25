@@ -4,14 +4,16 @@ from functools import wraps
 
 import bcrypt
 import jwt
+import pymysql
 from flask import Blueprint, g, jsonify, request
 
-import seed_users
+import db
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
 JWT_ALGORITHM = "HS256"
 ALLOWED_ROLE = "USER"
+ALLOWED_LOGIN_ROLES = ("USER", "ADMIN")
 INVALID_CREDENTIALS_ERROR = "Invalid email or password"
 
 # Used to run BCrypt work even when an email does not exist.
@@ -35,13 +37,30 @@ def get_jwt_expires_minutes() -> int:
     return minutes
 
 
+def _normalize_role(role) -> str:
+    if role is None:
+        return ""
+    return str(role).strip().upper().removeprefix("ROLE_")
+
+
+def _is_inactive(user: dict) -> bool:
+    if "status" not in user or user["status"] is None:
+        return False
+    return str(user["status"]).strip().upper() != "ACTIVE"
+
+
 def sanitize_user(user: dict) -> dict:
+    status_value = (
+        str(user["status"]).strip().upper()
+        if "status" in user and user["status"] is not None
+        else "ACTIVE"
+    )
     return {
         "id": user["id"],
         "name": user["name"],
         "email": user["email"],
-        "role": user["role"],
-        "status": user["status"],
+        "role": _normalize_role(user.get("role")),
+        "status": status_value,
     }
 
 
@@ -64,7 +83,7 @@ def create_access_token(user: dict) -> tuple[str, str]:
     expires_at = now + timedelta(minutes=expires_minutes)
     payload = {
         "sub": str(user["id"]),
-        "role": user["role"],
+        "role": _normalize_role(user.get("role")),
         "iat": int(now.timestamp()),
         "exp": int(expires_at.timestamp()),
     }
@@ -83,6 +102,8 @@ def decode_access_token(token: str) -> dict:
 
 
 def require_auth(allowed_roles=(ALLOWED_ROLE,)):
+    normalized_allowed = {_normalize_role(r) for r in allowed_roles}
+
     def decorator(fn):
         @wraps(fn)
         def wrapper(*args, **kwargs):
@@ -101,7 +122,7 @@ def require_auth(allowed_roles=(ALLOWED_ROLE,)):
             except jwt.InvalidTokenError:
                 return jsonify({"error": "Invalid token"}), 401
 
-            if claims.get("role") not in allowed_roles:
+            if _normalize_role(claims.get("role")) not in normalized_allowed:
                 return jsonify({"error": "Forbidden"}), 403
 
             g.auth_claims = claims
@@ -128,18 +149,23 @@ def login():
     ):
         return jsonify({"error": "Email and password are required"}), 400
 
-    user = seed_users.get_user_by_email(email.strip().lower())
+    try:
+        user = db.get_user_by_email(email.strip().lower())
+    except (RuntimeError, pymysql.err.MySQLError):
+        return jsonify({"error": "Database service unavailable"}), 500
+
     if user is None:
         bcrypt.checkpw(password.encode("utf-8"), _DUMMY_HASH)
         return jsonify({"error": INVALID_CREDENTIALS_ERROR}), 401
 
-    if not _verify_password(password, user.get("password_hash", "")):
+    stored_hash = user.get("password", "")
+    if not _verify_password(password, stored_hash):
         return jsonify({"error": INVALID_CREDENTIALS_ERROR}), 401
 
-    if user.get("status") != "ACTIVE":
+    if _is_inactive(user):
         return jsonify({"error": "Account is inactive"}), 403
 
-    if user.get("role") != ALLOWED_ROLE:
+    if _normalize_role(user.get("role")) not in ALLOWED_LOGIN_ROLES:
         return jsonify({"error": "Access denied"}), 403
 
     try:
@@ -161,13 +187,17 @@ def login():
 
 
 @auth_bp.get("/me")
-@require_auth(allowed_roles=(ALLOWED_ROLE,))
+@require_auth(allowed_roles=ALLOWED_LOGIN_ROLES)
 def me():
-    user = seed_users.get_user_by_id(g.auth_claims["sub"])
+    try:
+        user = db.get_user_by_id(g.auth_claims["sub"])
+    except (RuntimeError, pymysql.err.MySQLError):
+        return jsonify({"error": "Database service unavailable"}), 500
+
     if user is None:
         return jsonify({"error": "User not found"}), 401
-    if user.get("status") != "ACTIVE":
+    if _is_inactive(user):
         return jsonify({"error": "Account is inactive"}), 403
-    if user.get("role") != ALLOWED_ROLE:
+    if _normalize_role(user.get("role")) not in ALLOWED_LOGIN_ROLES:
         return jsonify({"error": "Forbidden"}), 403
     return jsonify({"user": sanitize_user(user)}), 200

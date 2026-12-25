@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import AdminDashboard from './AdminDashboard'
 import './App.css'
 
 const API_BASE_URL = 'http://localhost:5000'
@@ -57,32 +58,46 @@ function formatDistance(meters) {
 }
 
 function getStatusLabel(status) {
-  switch (status) {
+  switch (String(status || '').toUpperCase()) {
     case 'PRESENT':
+    case 'APPROVED':
       return 'Present'
     case 'PRESENT_REQUESTED':
-      return 'Present Requested'
+      return 'Present Pending'
     case 'LEAVE':
       return 'Leave'
     case 'LEAVE_REQUESTED':
-      return 'Leave Requested'
+      return 'Leave Pending'
+    case 'PENDING':
+      return 'Pending'
+    case 'REJECTED':
+      return 'Rejected'
     default:
       return 'Not marked'
   }
 }
 
 function getStatusBadgeClass(status) {
-  switch (status) {
+  switch (String(status || '').toUpperCase()) {
     case 'PRESENT':
+    case 'APPROVED':
       return 'status-badge status-present'
     case 'PRESENT_REQUESTED':
+    case 'LEAVE_REQUESTED':
+    case 'PENDING':
       return 'status-badge status-upcoming'
     case 'LEAVE':
-    case 'LEAVE_REQUESTED':
       return 'status-badge status-leave'
+    case 'REJECTED':
+      return 'status-badge status-rejected'
     default:
       return 'status-badge status-neutral'
   }
+}
+
+function getRecordDisplayStatus(record) {
+  if (!record) return ''
+  return record.display_status || record.status || ''
 }
 
 function getCurrentPosition() {
@@ -206,7 +221,9 @@ function App() {
   const [actionLoading, setActionLoading] = useState('')
   const [attendanceNotice, setAttendanceNotice] = useState(null)
 
-  const dashboardLoading = Boolean(user) && !dashboardLoaded && !dashboardError
+  const isAdmin = String(user?.role || '').toUpperCase() === 'ADMIN'
+  const dashboardLoading =
+    Boolean(user) && !isAdmin && !dashboardLoaded && !dashboardError
   const isWeekend = isWeekendDate()
   const currentMonth = getCurrentMonthParam()
   const alreadyMarked = Boolean(todayRecord)
@@ -293,7 +310,7 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (!user) {
+    if (!user || isAdmin) {
       return
     }
 
@@ -328,7 +345,7 @@ function App() {
     return () => {
       active = false
     }
-  }, [user, currentMonth, expireSession])
+  }, [user, isAdmin, currentMonth, expireSession])
 
   async function handleLogin(event) {
     event.preventDefault()
@@ -596,6 +613,20 @@ function App() {
     )
   }
 
+  if (user && isAdmin) {
+    return (
+      <AdminDashboard
+        user={user}
+        apiBaseUrl={API_BASE_URL}
+        tokenStorageKey={TOKEN_STORAGE_KEY}
+        formatToday={formatToday}
+        currentMonth={currentMonth}
+        onLogout={handleLogout}
+        onSessionExpired={expireSession}
+      />
+    )
+  }
+
   if (user) {
     return (
       <div className="dashboard-shell">
@@ -656,10 +687,14 @@ function App() {
                   Daily status and check-in controls.
                 </p>
               </div>
-              <span className={getStatusBadgeClass(todayRecord?.status)}>
+              <span
+                className={getStatusBadgeClass(
+                  getRecordDisplayStatus(todayRecord),
+                )}
+              >
                 {dashboardLoading && !todayRecord
                   ? 'Loading...'
-                  : getStatusLabel(todayRecord?.status)}
+                  : getStatusLabel(getRecordDisplayStatus(todayRecord))}
               </span>
             </div>
 
@@ -689,10 +724,20 @@ function App() {
                   Weekend — attendance closed
                 </p>
               ) : alreadyMarked ? (
-                <p className="coming-next-note">
-                  <strong>Recorded:</strong> Attendance for today is marked as{' '}
-                  {getStatusLabel(todayRecord.status)}.
-                </p>
+                String(todayRecord.status || '').toUpperCase() === 'PENDING' ? (
+                  <p className="coming-next-note">
+                    <strong>Pending approval:</strong> Your{' '}
+                    {String(todayRecord.type || '').toUpperCase() === 'LEAVE'
+                      ? 'leave'
+                      : 'present'}{' '}
+                    request is waiting for admin approval.
+                  </p>
+                ) : (
+                  <p className="coming-next-note">
+                    <strong>Recorded:</strong> Attendance for today is marked as{' '}
+                    {getStatusLabel(getRecordDisplayStatus(todayRecord))}.
+                  </p>
+                )
               ) : (
                 <p className="coming-next-note">
                   <strong>Location check:</strong> Present verifies your GPS
@@ -768,24 +813,30 @@ function App() {
                   <thead>
                     <tr>
                       <th scope="col">Date</th>
+                      <th scope="col">Type</th>
                       <th scope="col">Status</th>
-                      <th scope="col">Submitted</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {historyRecords.map((record) => (
-                      <tr key={record.id}>
-                        <td>{record.date}</td>
-                        <td>
-                          <span className={getStatusBadgeClass(record.status)}>
-                            {getStatusLabel(record.status)}
-                          </span>
-                        </td>
-                        <td className="muted">
-                          {formatTimestamp(record.created_at)}
-                        </td>
-                      </tr>
-                    ))}
+                    {historyRecords.map((record) => {
+                      const displayStatus = getRecordDisplayStatus(record)
+                      return (
+                        <tr key={record.id}>
+                          <td>{record.date || record.attendance_date}</td>
+                          <td>
+                            {record.type ||
+                              (record.created_at
+                                ? formatTimestamp(record.created_at)
+                                : '—')}
+                          </td>
+                          <td>
+                            <span className={getStatusBadgeClass(displayStatus)}>
+                              {getStatusLabel(displayStatus)}
+                            </span>
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
