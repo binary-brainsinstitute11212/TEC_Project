@@ -1,5 +1,7 @@
 -- SmartAttend Shared MySQL Database Schema
--- Matches Part 1 schema exactly (no duplicate tables).
+-- Matches the exact shared tables (no duplicate tables):
+--   users:      id, name, email, password, role (Admin / User)
+--   attendance: id, user_id, attendance_date, type (Present / Leave), status (Pending / Approved / Rejected)
 
 CREATE DATABASE IF NOT EXISTS smartattend
   CHARACTER SET utf8mb4
@@ -12,7 +14,7 @@ CREATE TABLE IF NOT EXISTS users (
   name VARCHAR(120) NOT NULL,
   email VARCHAR(190) NOT NULL UNIQUE,
   password VARCHAR(255) NOT NULL,
-  role ENUM('USER', 'ADMIN') NOT NULL DEFAULT 'USER',
+  role ENUM('Admin', 'User') NOT NULL DEFAULT 'User',
   INDEX idx_users_role (role),
   INDEX idx_users_name (name)
 ) ENGINE=InnoDB;
@@ -21,8 +23,8 @@ CREATE TABLE IF NOT EXISTS attendance (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   user_id BIGINT NOT NULL,
   attendance_date DATE NOT NULL,
-  type ENUM('PRESENT', 'LEAVE') NOT NULL,
-  status ENUM('PENDING', 'APPROVED', 'REJECTED') NOT NULL DEFAULT 'PENDING',
+  type ENUM('Present', 'Leave') NOT NULL,
+  status ENUM('Pending', 'Approved', 'Rejected') NOT NULL DEFAULT 'Pending',
   CONSTRAINT fk_attendance_user
     FOREIGN KEY (user_id) REFERENCES users(id)
     ON DELETE CASCADE,
