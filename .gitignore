@@ -1,0 +1,23 @@
+# Python
+backend/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node / Vite
+frontend/node_modules/
+frontend/dist/
+
+# Secrets / local environment
+.env
+backend/.env
+frontend/.env.local
+
+# IDE & local clone folder
+.vscode/
+TEC_Project/
+
+# OS / logs
+.DS_Store
+Thumbs.db
+*.log
